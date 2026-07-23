@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magic Mom Quest : นักล่าคำมาตรากม</title>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --primary: #FF6B6B;
+            --secondary: #4ECDC4;
+            --accent: #FFE66D;
+            --bg-color: #F7FFF7;
+            --font-main: 'Kanit', sans-serif;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            font-family: var(--font-main); background-color: var(--bg-color);
+            user-select: none;
+        }
+
+        /* Video Background (Mirrored) */
+        #webcam-bg {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            object-fit: cover; transform: scaleX(-1); z-index: 0; opacity: 0.6;
+        }
+
+        /* Theme Decorations */
+        .decoration { position: absolute; z-index: 1; pointer-events: none; font-size: 3rem; animation: float 4s ease-in-out infinite; }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-20px); } }
+        
+        /* UI Overlays */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; display: none; }
+        
+        .top-bar { display: flex; justify-content: space-between; padding: 20px 40px; }
+        .hud-box {
+            background: rgba(255, 255, 255, 0.9); padding: 15px 25px; border-radius: 20px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.1); border: 4px solid var(--accent);
+            font-size: 1.5rem; font-weight: 800; color: #333;
+        }
+        
+        .header-title {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            background: linear-gradient(45deg, #FF6B6B, #FF8E53); color: white;
+            padding: 15px 40px; border-radius: 50px; font-size: 2rem; font-weight: 800;
+            box-shadow: 0 10px 20px rgba(255,107,107,0.4); border: 4px solid white;
+        }
+
+        /* Progress Bar */
+        .progress-container { width: 100%; background: #ddd; border-radius: 10px; height: 15px; margin-top: 10px; overflow: hidden; }
+        .progress-bar { height: 100%; background: var(--secondary); width: 0%; transition: width 0.3s; }
+
+        /* Floating Cards */
+        #cards-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; display: none; }
+        .word-card {
+            position: absolute; width: 220px; height: 220px;
+            background: white; border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 4rem; font-weight: 800; color: #333;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.2), inset 0 -10px 20px rgba(0,0,0,0.05);
+            border: 8px solid var(--secondary); transform: translate(-50%, -50%);
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+        .word-card.correct { border-color: #2ECC71; box-shadow: 0 0 40px #2ECC71; animation: spin 0.5s ease-out; }
+        .word-card.wrong { border-color: #E74C3C; box-shadow: 0 0 40px #E74C3C; animation: shake 0.4s ease-in-out; }
+        
+        @keyframes spin { 100% { transform: translate(-50%, -50%) rotate(360deg) scale(1.1); } }
+        @keyframes shake { 0%, 100% { transform: translate(-50%, -50%) translateX(0); } 25% { transform: translate(-50%, -50%) translateX(-15px); } 75% { transform: translate(-50%, -50%) translateX(15px); } }
+
+        /* Hand Cursor */
+        #hand-cursor {
+            position: absolute; width: 60px; height: 60px; z-index: 100;
+            transform: translate(-50%, -50%); pointer-events: none; display: none;
+            background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23FFE66D" stroke="%23FF6B6B" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>') no-repeat center center;
+            background-size: contain; filter: drop-shadow(0 0 10px rgba(255, 230, 109, 0.8));
+        }
+        /* Hover Loading Ring */
+        #hover-ring {
+            position: absolute; width: 100px; height: 100px; top: -20px; left: -20px;
+            border-radius: 50%; border: 6px solid transparent; border-top-color: #2ECC71;
+            transform: rotate(0deg); opacity: 0;
+        }
+
+        /* Particles Canvas */
+        #particles-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 20; pointer-events: none; }
+
+        /* Screens */
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: rgba(255, 255, 255, 0.95); z-index: 50; text-align: center;
+        }
+        .btn-large {
+            padding: 20px 60px; font-size: 2rem; font-weight: 800; color: white;
+            background: #FF6B6B; border: none; border-radius: 50px; cursor: pointer;
+            box-shadow: 0 10px 0 #C0392B; transition: all 0.2s; font-family: var(--font-main);
+            margin-top: 20px;
+        }
+        .btn-large:active { transform: translateY(10px); box-shadow: 0 0 0 #C0392B; }
+        
+        #result-screen { display: none; }
+        .medal { font-size: 5rem; margin: 20px 0; animation: float 2s infinite; }
+    </style>
+</head>
+<body>
+
+    <video id="webcam-bg" autoplay playsinline></video>
+    <canvas id="particles-canvas"></canvas>
+
+    <div id="start-screen" class="screen">
+        <h1 style="font-size: 4rem; color: #FF6B6B; margin: 0;">Magic Mom Quest</h1>
+        <h2 style="font-size: 2.5rem; color: #4ECDC4; margin: 10px 0 40px 0;">นักล่าคำมาตรากม 🎈⭐</h2>
+        <p style="font-size: 1.5rem; max-width: 600px;">กติกา: ใช้ "ปลายนิ้วชี้" แตะค้างที่คำที่สะกดด้วยมาตรากม (ม.ม้า) ให้ถูกต้อง!<br><small>(ระบบต้องการเข้าถึงกล้องและเสียง)</small></p>
+        <button class="btn-large" id="btn-start">เริ่มเกมกันเลย!</button>
+    </div>
+
+    <div id="ui-layer">
+        <div class="top-bar">
+            <div class="hud-box">
+                <div>คะแนน: <span id="score-display">0</span></div>
+                <div>ข้อที่: <span id="question-display">1/10</span></div>
+                <div class="progress-container"><div class="progress-bar" id="progress-bar"></div></div>
+            </div>
+            <div class="hud-box" style="text-align: right;">
+                <div>ดาว: <span id="star-display">0</span> ⭐</div>
+                <div>เวลา: <span id="time-display">00:00</span></div>
+            </div>
+        </div>
+        <div class="header-title">แตะคำที่เป็นมาตรากม</div>
+        
+        <div class="decoration" style="top: 10%; left: 5%;">🌈</div>
+        <div class="decoration" style="top: 80%; left: 10%; animation-delay: 1s;">🐰</div>
+        <div class="decoration" style="top: 15%; right: 5%; animation-delay: 2s;">☁️</div>
+        <div class="decoration" style="top: 75%; right: 8%; animation-delay: 0.5s;">🐥</div>
+    </div>
+
+    <div id="cards-container">
+        <div class="word-card" id="card-1"></div>
+        <div class="word-card" id="card-2"></div>
+    </div>
+
+    <div id="hand-cursor">
+        <div id="hover-ring"></div>
+    </div>
+
+    <div id="result-screen" class="screen">
+        <h1 style="font-size: 4rem; color: #4ECDC4; margin: 0;">สรุปผลการล่าคำศัพท์!</h1>
+        <div class="medal" id="medal-display">🏆</div>
+        <h2 id="medal-title" style="color: #FF6B6B; font-size: 2.5rem;"></h2>
+        <div style="font-size: 1.8rem; line-height: 1.6; background: #f0f0f0; padding: 30px; border-radius: 20px; min-width: 400px;">
+            <p>คะแนนรวม: <span id="final-score" style="color:#FF6B6B; font-weight:800;"></span> / 100</p>
+            <p>ความแม่นยำ: <span id="final-accuracy" style="color:#2ECC71; font-weight:800;"></span>%</p>
+            <p>เวลาที่ใช้: <span id="final-time" style="color:#F39C12; font-weight:800;"></span></p>
+        </div>
+        <button class="btn-large" id="btn-restart">เล่นอีกครั้ง</button>
+    </div>
+
+<script>
+/**
+ * JSON Config - ระบบจัดการชุดคำถาม
+ * สามารถปรับแก้ไฟล์นี้เป็นมาตราอื่นได้ เช่น แม่กก แม่กด เพียงแก้ correct/wrong
+ */
+const GAME_DATA = {
+    lessonName: "มาตรากม",
+    questions: [
+        { correct: "ลม", wrong: "ปลา" },
+        { correct: "ขนม", wrong: "ไก่" },
+        { correct: "ส้ม", wrong: "ดาว" },
+        { correct: "ยิ้ม", wrong: "ช้าง" },
+        { correct: "กลม", wrong: "บ้าน" },
+        { correct: "สนาม", wrong: "โต๊ะ" },
+        { correct: "หอม", wrong: "แมว" },
+        { correct: "อิ่ม", wrong: "รถ" },
+        { correct: "งาม", wrong: "เรือ" },
+        { correct: "ข้าม", wrong: "ดอก" }
+    ]
+};
+
+// ==========================================
+// Modules (Implemented as ES6 Classes)
+// ==========================================
+
+class SoundManager {
+    constructor() {
+        this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    
+    playTone(frequency, type, duration) {
+        if(this.audioCtx.state === 'suspended') this.audioCtx.resume();
+        const oscillator = this.audioCtx.createOscillator();
+        const gainNode = this.audioCtx.createGain();
+        oscillator.type = type;
+        oscillator.frequency.setValueAtTime(frequency, this.audioCtx.currentTime);
+        gainNode.gain.setValueAtTime(0.1, this.audioCtx.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.00001, this.audioCtx.currentTime + duration);
+        oscillator.connect(gainNode);
+        gainNode.connect(this.audioCtx.destination);
+        oscillator.start();
+        oscillator.stop(this.audioCtx.currentTime + duration);
+    }
+
+    playPop() { this.playTone(800, 'sine', 0.2); setTimeout(() => this.playTone(1200, 'sine', 0.3), 100); }
+    playError() { this.playTone(300, 'sawtooth', 0.4); }
+    playHover() { this.playTone(600, 'triangle', 0.1); }
+    
+    speak(word) {
+        if ('speechSynthesis' in window) {
+            const utterance = new SpeechSynthesisUtterance(word);
+            utterance.lang = 'th-TH';
+            utterance.rate = 0.9;
+            utterance.pitch = 1.2; // เสียงน่ารักสำหรับเด็ก
+            window.speechSynthesis.speak(utterance);
+        }
+    }
+}
+
+class ParticleEffect {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        this.ctx = this.canvas.getContext('2d');
+        this.particles = [];
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+    }
+    resize() {
+        this.canvas.width = window.innerWidth;
+        this.canvas.height = window.innerHeight;
+    }
+    createExplosion(x, y) {
+        const colors = ['#FF6B6B', '#4ECDC4', '#FFE66D', '#2ECC71'];
+        for(let i=0; i<30; i++) {
+            this.particles.push({
+                x: x, y: y,
+                vx: (Math.random() - 0.5) * 15,
+                vy: (Math.random() - 0.5) * 15,
+                radius: Math.random() * 8 + 3,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                life: 1.0, decay: Math.random() * 0.02 + 0.015
+            });
+        }
+    }
+    updateAndDraw() {
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        for(let i = this.particles.length - 1; i >= 0; i--) {
+            let p = this.particles[i];
+            p.x += p.vx; p.y += p.vy; p.vy += 0.2; // gravity
+            p.life -= p.decay;
+            if(p.life <= 0) { this.particles.splice(i, 1); continue; }
+            this.ctx.globalAlpha = p.life;
+            this.ctx.beginPath();
+            this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            this.ctx.fillStyle = p.color;
+            this.ctx.fill();
+        }
+        this.ctx.globalAlpha = 1.0;
+    }
+}
+
+class FloatingCardAnimation {
+    constructor(gameController) {
+        this.gameController = gameController;
+        this.cards = [
+            { el: document.getElementById('card-1'), x: 0, y: 0, vx: 0, vy: 0, radius: 110, isCorrect: false, locked: false },
+            { el: document.getElementById('card-2'), x: 0, y: 0, vx: 0, vy: 0, radius: 110, isCorrect: false, locked: false }
+        ];
+        this.bounds = { w: window.innerWidth, h: window.innerHeight };
+        window.addEventListener('resize', () => { this.bounds = { w: window.innerWidth, h: window.innerHeight }; });
+    }
+
+    resetPositions() {
+        // Spawn separated
+        this.cards[0].x = this.bounds.w * 0.25; this.cards[0].y = this.bounds.h * 0.5;
+        this.cards[1].x = this.bounds.w * 0.75; this.cards[1].y = this.bounds.h * 0.5;
+        this.cards.forEach(c => {
+            c.vx = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random());
+            c.vy = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random());
+            c.el.className = 'word-card';
+            c.locked = false;
+        });
+    }
+
+    update() {
+        // Physics update loop
+        for(let i=0; i<this.cards.length; i++) {
+            let c = this.cards[i];
+            if(c.locked) continue;
+
+            c.x += c.vx; c.y += c.vy;
+
+            // Bounce off walls (keep away from top UI)
+            if(c.x - c.radius < 0) { c.x = c.radius; c.vx *= -1; }
+            if(c.x + c.radius > this.bounds.w) { c.x = this.bounds.w - c.radius; c.vx *= -1; }
+            if(c.y - c.radius < 150) { c.y = c.radius + 150; c.vy *= -1; } // Top margin
+            if(c.y + c.radius > this.bounds.h) { c.y = this.bounds.h - c.radius; c.vy *= -1; }
+            
+            c.el.style.left = c.x + 'px';
+            c.el.style.top = c.y + 'px';
+        }
+
+        // Simple Collision between the 2 cards
+        let c1 = this.cards[0], c2 = this.cards[1];
+        let dx = c2.x - c1.x, dy = c2.y - c1.y;
+        let dist = Math.sqrt(dx*dx + dy*dy);
+        if(dist < c1.radius + c2.radius) {
+            let nx = dx / dist, ny = dy / dist;
+            let p = 2 * (c1.vx * nx + c1.vy * ny - c2.vx * nx - c2.vy * ny) / 2;
+            c1.vx -= p * nx; c1.vy -= p * ny;
+            c2.vx += p * nx; c2.vy += p * ny;
+            // Prevent sticking
+            let overlap = (c1.radius + c2.radius - dist) / 2;
+            c1.x -= overlap * nx; c1.y -= overlap * ny;
+            c2.x += overlap * nx; c2.y += overlap * ny;
+        }
+    }
+}
+
+class GameController {
+    constructor() {
+        this.sounds = null; // Init on user gesture
+        this.particles = new ParticleEffect('particles-canvas');
+        this.cardAnim = new FloatingCardAnimation(this);
+        
+        // Game State
+        this.currentQIndex = 0;
+        this.score = 0;
+        this.stars = 0;
+        this.mistakes = 0;
+        this.startTime = 0;
+        this.timerInterval = null;
+        this.isProcessingAnswer = false;
+
+        // Hover Engine variables
+        this.cursor = document.getElementById('hand-cursor');
+        this.hoverRing = document.getElementById('hover-ring');
+        this.hoveredCardIndex = -1;
+        this.hoverProgress = 0;
+        this.hoverTimeReq = 48; // 60fps * 0.8s = 48 frames
+
+        this.initButtons();
+    }
+
+    initButtons() {
+        document.getElementById('btn-start').addEventListener('click', () => this.startGame());
+        document.getElementById('btn-restart').addEventListener('click', () => this.resetGame());
+    }
+
+    async startGame() {
+        if(!this.sounds) this.sounds = new SoundManager();
+        document.getElementById('start-screen').style.display = 'none';
+        document.getElementById('ui-layer').style.display = 'block';
+        document.getElementById('cards-container').style.display = 'block';
+        this.cursor.style.display = 'block';
+        
+        this.startWebcamAndTracker();
+        this.loadQuestion();
+        this.startTime = Date.now();
+        this.timerInterval = setInterval(() => this.updateTimer(), 1000);
+        
+        this.gameLoop();
+    }
+
+    startWebcamAndTracker() {
+        const videoElement = document.getElementById('webcam-bg');
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                // Index Finger Tip (Landmark 8)
+                const indexFinger = results.multiHandLandmarks[0][8];
+                // Mirrored coordinates
+                const screenX = (1 - indexFinger.x) * window.innerWidth;
+                const screenY = indexFinger.y * window.innerHeight;
+                
+                this.updateCursor(screenX, screenY);
+            } else {
+                this.hoverProgress = 0; // Reset hover if hand lost
+                this.hoverRing.style.opacity = 0;
+            }
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: 1280, height: 720
+        });
+        camera.start();
+    }
+
+    updateCursor(x, y) {
+        this.cursor.style.left = `${x}px`;
+        this.cursor.style.top = `${y}px`;
+        this.checkHover(x, y);
+    }
+
+    checkHover(cx, cy) {
+        if(this.isProcessingAnswer) return;
+
+        let foundHover = -1;
+        for(let i=0; i<2; i++) {
+            let card = this.cardAnim.cards[i];
+            let dist = Math.sqrt(Math.pow(cx - card.x, 2) + Math.pow(cy - card.y, 2));
+            if(dist < card.radius) { foundHover = i; break; }
+        }
+
+        if(foundHover !== -1) {
+            if(this.hoveredCardIndex === foundHover) {
+                this.hoverProgress++;
+                let percentage = (this.hoverProgress / this.hoverTimeReq) * 360;
+                this.hoverRing.style.opacity = 1;
+                this.hoverRing.style.transform = `rotate(${percentage}deg)`;
+                // Slight tick sound for feedback
+                if(this.hoverProgress % 10 === 0) this.sounds.playHover();
+
+                if(this.hoverProgress >= this.hoverTimeReq) {
+                    this.handleAnswer(foundHover);
+                }
+            } else {
+                this.hoveredCardIndex = foundHover;
+                this.hoverProgress = 0;
+            }
+        } else {
+            this.hoveredCardIndex = -1;
+            this.hoverProgress = 0;
+            this.hoverRing.style.opacity = 0;
+        }
+    }
+
+    handleAnswer(cardIndex) {
+        this.isProcessingAnswer = true;
+        this.hoverRing.style.opacity = 0;
+        this.hoverProgress = 0;
+        
+        let card = this.cardAnim.cards[cardIndex];
+        card.locked = true; // Stop movement
+
+        if(card.isCorrect) {
+            // Correct Answer
+            card.el.classList.add('correct');
+            this.sounds.playPop();
+            this.sounds.speak(card.el.innerText);
+            this.particles.createExplosion(card.x, card.y);
+            
+            this.score += 10;
+            this.stars += 1;
+            this.updateHUD();
+
+            // Next question after delay
+            setTimeout(() => {
+                this.currentQIndex++;
+                if(this.currentQIndex < GAME_DATA.questions.length) {
+                    this.loadQuestion();
+                } else {
+                    this.showResult();
+                }
+            }, 2000);
+
+        } else {
+            // Wrong Answer
+            card.el.classList.add('wrong');
+            this.sounds.playError();
+            this.mistakes++;
+            
+            // Allow retry after animation
+            setTimeout(() => {
+                card.el.classList.remove('wrong');
+                card.locked = false;
+                this.isProcessingAnswer = false;
+            }, 1000);
+        }
+    }
+
+    loadQuestion() {
+        this.isProcessingAnswer = false;
+        this.cardAnim.resetPositions();
+        
+        const q = GAME_DATA.questions[this.currentQIndex];
+        // Randomize order
+        const isFirstCorrect = Math.random() > 0.5;
+        
+        this.cardAnim.cards[0].el.innerText = isFirstCorrect ? q.correct : q.wrong;
+        this.cardAnim.cards[0].isCorrect = isFirstCorrect;
+        
+        this.cardAnim.cards[1].el.innerText = !isFirstCorrect ? q.correct : q.wrong;
+        this.cardAnim.cards[1].isCorrect = !isFirstCorrect;
+
+        // Reset classes
+        this.cardAnim.cards[0].el.className = 'word-card';
+        this.cardAnim.cards[1].el.className = 'word-card';
+
+        this.updateHUD();
+    }
+
+    updateHUD() {
+        document.getElementById('score-display').innerText = this.score;
+        document.getElementById('star-display').innerText = this.stars;
+        document.getElementById('question-display').innerText = `${this.currentQIndex + 1}/${GAME_DATA.questions.length}`;
+        let progress = (this.currentQIndex / GAME_DATA.questions.length) * 100;
+        document.getElementById('progress-bar').style.width = `${progress}%`;
+    }
+
+    updateTimer() {
+        let diff = Math.floor((Date.now() - this.startTime) / 1000);
+        let m = String(Math.floor(diff / 60)).padStart(2, '0');
+        let s = String(diff % 60).padStart(2, '0');
+        document.getElementById('time-display').innerText = `${m}:${s}`;
+    }
+
+    showResult() {
+        clearInterval(this.timerInterval);
+        document.getElementById('ui-layer').style.display = 'none';
+        document.getElementById('cards-container').style.display = 'none';
+        this.cursor.style.display = 'none';
+        
+        let screen = document.getElementById('result-screen');
+        screen.style.display = 'flex';
+
+        let totalQ = GAME_DATA.questions.length;
+        let accuracy = Math.round((totalQ / (totalQ + this.mistakes)) * 100);
+        
+        document.getElementById('final-score').innerText = this.score;
+        document.getElementById('final-accuracy').innerText = accuracy;
+        document.getElementById('final-time').innerText = document.getElementById('time-display').innerText;
+
+        // Medals logic
+        let medalIcon, medalName;
+        if(accuracy >= 90) { medalIcon = '🏆'; medalName = 'นักล่ามาตรากมยอดเยี่ยม'; }
+        else if(accuracy >= 70) { medalIcon = '🥇'; medalName = 'นักอ่านเก่ง'; }
+        else { medalIcon = '🥈'; medalName = 'นักฝึกอ่าน'; }
+
+        document.getElementById('medal-display').innerText = medalIcon;
+        document.getElementById('medal-title').innerText = medalName;
+    }
+
+    resetGame() {
+        this.currentQIndex = 0;
+        this.score = 0;
+        this.stars = 0;
+        this.mistakes = 0;
+        document.getElementById('result-screen').style.display = 'none';
+        this.startGame();
+    }
+
+    gameLoop() {
+        this.cardAnim.update();
+        this.particles.updateAndDraw();
+        requestAnimationFrame(() => this.gameLoop());
+    }
+}
+
+// Initialize on window load
+window.onload = () => {
+    const game = new GameController();
+};
+</script>
+</body>
+</html>
